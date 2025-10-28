@@ -125,11 +125,6 @@ func getOr(key, defaultValue string) string {
 }
 
 func set(field reflect.Value, sf reflect.StructField, value string, funcMap CustomParsers) (err error) {
-
-	if field.Kind() == reflect.Slice {
-		return handleSlice(field, value, sf, funcMap)
-	}
-
 	var ok bool
 	var val interface{}
 	var parserFunc ParserFunc
@@ -138,12 +133,23 @@ func set(field reflect.Value, sf reflect.StructField, value string, funcMap Cust
 		if val, err = parserFunc(value); err != nil {
 			return newParseError(sf, err)
 		}
-		field.Set(reflect.ValueOf(val))
+
+		rv := reflect.ValueOf(val)
+		if rv.Type().AssignableTo(sf.Type) {
+			field.Set(rv)
+		} else if rv.Type().ConvertibleTo(sf.Type) {
+			field.Set(rv.Convert(sf.Type))
+		} else {
+			return fmt.Errorf("env: cannot assign %s to %s", rv.Type(), sf.Type)
+		}
 		return
 	}
 
-	if parserFunc, ok = defaultBuiltInParsers[sf.Type.Kind()]; ok {
+	if field.Kind() == reflect.Slice {
+		return handleSlice(field, value, sf, funcMap)
+	}
 
+	if parserFunc, ok = defaultBuiltInParsers[sf.Type.Kind()]; ok {
 		if val, err = parserFunc(value); err != nil {
 			return newParseError(sf, err)
 		}
